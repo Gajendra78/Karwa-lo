@@ -1,0 +1,10 @@
+<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>Karwa Lo · Export previous parties</title>
+<style>body{max-width:520px;margin:10vh auto;padding:24px;font:18px/1.5 system-ui;color:#281747}button{font:inherit;padding:11px;color:white;background:#6439d4;border:none;border-radius:8px}</style>
+<h1>Save your previous parties</h1><p>Open this page on the original website in the browser you used to plan the party. This downloads your local data including budgets and notes. Keep the file private.</p><button>Download my parties</button><p id="result"></p>
+<script>
+document.querySelector('button').onclick=()=>{
+ try{const data=JSON.parse(localStorage.getItem('karwalo'));if(!data?.list?.length)throw Error();
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));a.download='karwa-private.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000)}
+ catch{document.querySelector('#result').textContent='No saved parties found in this browser on this site.'}
+}
+</script>

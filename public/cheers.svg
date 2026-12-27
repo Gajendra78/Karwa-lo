@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 260" stroke="#211837" stroke-width="4" stroke-linejoin="round" stroke-linecap="round">
+<defs>
+<g id="m">
+<path d="M12 45H-9Q-28 45-28 65V110Q-28 130-8 130H12V114H-5Q-11 114-11 103V70Q-11 61-3 61H12Z" fill="#fff"/>
+<rect x="4" y="24" width="105" height="138" rx="15" fill="#fff8db"/>
+<path d="M5 46H108V138Q108 149 96 149H17Q5 149 5 138Z" fill="#ffca38"/>
+<path d="M93 48V132Q93 140 84 140H10Q10 147 20 147H93Q106 147 106 136V48" fill="#ff9c20" stroke="none"/>
+<path d="M16 63V120M16 130v3" stroke="white" stroke-width="6"/>
+<path d="M0 47Q-13 34 3 21Q1 3 24 6Q41-14 60 3Q79-5 87 10Q113 7 110 28C126 45 106 58 93 49Q78 58 70 48V70C70 84 53 84 53 70V54Q40 58 31 49Q16 59 0 47Z" fill="white"/>
+<g fill="#fff4ab" stroke="none"><circle cx="31" cy="75" r="4"/><circle cx="86" cy="128" r="5"/><circle cx="38" cy="133" r="3"/></g>
+</g>
+<path id="star" d="M0-20Q3-2 16 0Q3 3 0 20Q-4 3-16 0Q-3-3 0-20Z" fill="#fff36f"/>
+</defs>
+<ellipse cx="256" cy="235" rx="151" ry="10" fill="#ab8ced" stroke="none"/>
+<use href="#m" transform="translate(118 87) rotate(-18)"/>
+<use href="#m" transform="translate(387 81) scale(-1 1) rotate(-19)"/>
+<g fill="none" stroke-width="5"><path d="M179 157l1 7m26-16 2 7m-23 20q18 14 28-9M301 146l8 8-11 2m38 1-11 4 8 7m-36-1q4 23 24 9"/>
+<path d="M241 43l-12-18m30 14 5-23m13 31 17-14M81 107q-32-4-31-27t22-7q5 18-22 11T23 53" />
+<path d="M414 186q26-36 45-22t-7 21q-20-5 6-25l28-16" stroke="#7545e4"/>
+</g>
+<use href="#star" x="78" y="169"/><use href="#star" x="410" y="51"/><use href="#star" transform="translate(264 207) scale(.65)"/>
+<path d="M103 52l-8-34 31-7 7 32" fill="none"/><g fill="#211837"><ellipse cx="97" cy="53" rx="8" ry="6"/><ellipse cx="127" cy="44" rx="8" ry="6"/></g>
+<path fill="#ff79ac" d="M436 93q-2-23 14-18t4 20l-22 14-13-24q-3-15 8-12t9 20Z"/>
+<path d="M63 212l-14 10m403-180 9-12M171 21l7 10" stroke="#f55095" stroke-width="9"/>
+<path d="M14 150l12-6m322-121 4-9m57 201 14 8" stroke="#7241db" stroke-width="8"/>
+</svg>

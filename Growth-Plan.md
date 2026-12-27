@@ -3,7 +3,7 @@ Research checked 27 December 2026. India pilot. No paid placements or online pay
 
 ## What to lead with
 
-“Paanch dost. Paanch budgets. Plan phir bhi pakka.” Show a real calculator result before asking anyone to register. The hero is a group that includes a friend who can only contribute time this month. Start with Chandigarh Tricity friends and hosts. Keep the public campaign about planning, food, games, inclusion, RSVPs and rides. Keep adult price information inside the organiser account. Never share screenshots containing guest replies, addresses, invite tokens or real contribution limits.
+“Paanch dost. Paanch budgets. Plan phir bhi pakka.” Show a real calculator result before asking anyone to plan a party. The hero is a group that includes a friend who can only contribute time this month. Start with Chandigarh Tricity friends and hosts. Keep the public campaign about planning, food, games, inclusion, RSVPs and rides. Keep adult price information inside the organiser account. Never share screenshots containing guest replies, addresses, invite tokens or real contribution limits.
 
 ## Research and limits
 
@@ -71,4 +71,4 @@ Display name **Karwa Lo | Party Planner India**. Bio **Group chat se actual plan
 
 ## Measurement
 
-Capture Reel plays, shares, saves and profile visits at 24 hours and day seven. Compare shares per 1,000 plays. Check Search Console impressions, clicks, CTR and query position by page. Pair these with npm run report on the server. A tagged tool link carries the channel to the planner when clicked in the same journey. Compare tagged party creations with tagged tool requests as a rough signal. It is not a user-level conversion rate. If reach grows without tool visits, change the CTA. If tool requests grow without parties, check registration friction and whether the signup code is blocking the audience. Never use fake votes, bulk DMs or purchased followers.
+Capture Reel plays, shares, saves and profile visits at 24 hours and day seven. Compare shares per 1,000 plays. Check Search Console impressions, clicks, CTR and query position by page. Pair these with npm run report on the server. A tagged tool link carries the channel to the planner when clicked in the same journey. Compare tagged party creations with tagged tool requests as a rough signal. It is not a user-level conversion rate. If reach grows without tool visits, change the CTA. If tool requests grow without parties, check the party creation form and WhatsApp handoff. Never use fake votes, bulk DMs or purchased followers.

@@ -1,7 +1,7 @@
 import { init, q } from "./db.mjs";
 import { catalogue } from "./catalogue.mjs";
-import { randomBytes, createHash, scrypt, timingSafeEqual } from "node:crypto";
-import { promisify } from "node:util";
+import { randomBytes, createHash, timingSafeEqual } from "node:crypto";
+
 const token = () => randomBytes(24).toString("hex"),
   hash = (x) => createHash("sha256").update(x).digest("hex");
 function check(ok, msg = "Invalid party details", status = 400) {
@@ -86,6 +86,8 @@ function validate(p, prior = {}) {
     date: p.date,
     time: p.time,
     place: str(p.place, 160),
+    management: prior.management || token(),
+    shared: prior.shared === true,
     note: str(p.note ?? "", 500, true),
     state: p.state,
     people,
@@ -95,11 +97,13 @@ function validate(p, prior = {}) {
   };
 }
 const clean = (p) => ({ ...p, people: p.people.map(({ key, ...x }) => x) });
+const access =
+  "(owner=? OR id IN (SELECT party FROM host_devices WHERE device=?))";
 async function listing(owner) {
   return (
-    await q("SELECT * FROM parties WHERE owner=? ORDER BY rowid DESC").all(
-      owner,
-    )
+    await q(
+      "SELECT * FROM parties WHERE " + access + " ORDER BY rowid DESC",
+    ).all(owner, owner)
   ).map((row) => ({
     ...clean(JSON.parse(row.body)),
     id: row.id,
@@ -129,14 +133,6 @@ async function protect(key, max) {
   ).get(hash(key), now + 60000, now, now);
   check(result.n <= max, "Try again in one minute.", 429);
 }
-const derive = (pass, salt) =>
-  promisify(scrypt)(pass, salt, 64, {
-    N: 32768,
-    r: 8,
-    p: 3,
-    maxmem: 64 * 1024 * 1024,
-  });
-let signing = 0;
 async function measure(channel, action) {
   if (process.env.DISABLE_COUNTS === "1") return;
   const c = ["instagram", "youtube", "whatsapp", "google", "facebook"].includes(
@@ -179,63 +175,6 @@ async function api(data, req, res) {
     return {};
   }
   throttle(ip, 1500);
-  if (op === "signup" || op === "login") {
-    const user = str(data.user, 32).toLowerCase();
-    check(
-      /^[a-z0-9_.-]{3,32}$/.test(user),
-      "Use 3–32 letters, numbers, dots, dashes or underscores.",
-    );
-    check(
-      typeof data.pass === "string" &&
-        data.pass.length >= 10 &&
-        data.pass.length <= 128,
-      "Password must be 10–128 characters.",
-    );
-    await protect("name:" + user, 10);
-    await protect("ip:" + ip, 60);
-    check(signing < 4, "Please retry shortly.", 429);
-    const old = await q("SELECT * FROM users WHERE login=?").get(user);
-    const salt = old?.salt || token();
-    let key;
-    signing++;
-    try {
-      key = await derive(data.pass, salt);
-    } finally {
-      signing--;
-    }
-    if (op === "signup") {
-      check(
-        !process.env.SIGNUP_CODE || data.code === process.env.SIGNUP_CODE,
-        "Registration code required.",
-        403,
-      );
-      check(
-        (
-          await q("INSERT OR IGNORE INTO users VALUES (?,?,?)").run(
-            user,
-            salt,
-            key,
-          )
-        ).changes,
-        "Username unavailable.",
-      );
-    } else
-      check(
-        old && timingSafeEqual(key, Buffer.from(old.pass)),
-        "Incorrect username or password.",
-        401,
-      );
-    const sid = token();
-    await q("DELETE FROM sessions WHERE expires<?").run(Date.now());
-    await q("DELETE FROM limits WHERE until<?").run(Date.now() - 60000);
-    await q("INSERT INTO sessions VALUES(?,?,?)").run(
-      hash(sid),
-      user,
-      Date.now() + 2592000000,
-    );
-    cookie("kl_session", sid, 2592000);
-    return { user };
-  }
   if (["view", "reply", "task"].includes(op)) {
     const [group, personal, extra] = str(data.link, 100).split(".");
     check(extra === undefined, "Invalid invite.", 404);
@@ -256,7 +195,7 @@ async function api(data, req, res) {
         409,
       );
       if (op === "reply") {
-        throttle("reply" + ip, 120);
+        await protect("reply:" + ip, 120);
         const g = guest(data.guest);
         check(
           !p.people.some(
@@ -288,7 +227,30 @@ async function api(data, req, res) {
       row.rev++;
     }
     const { name, date, time, place, note, state } = p;
+    const budget = p.people.reduce(
+      (a, x) => a + (x.status === "Going" ? x.cap : 0),
+      0,
+    );
+    const byId = new Map(p.people.map((x) => [x.id, x.name]));
+    const plan = p.shared
+      ? {
+          attendees: p.people.map(({ name, status }) => ({ name, status })),
+          budget,
+          expenses: p.expenses.map(({ name, cost, paid, who }) => ({
+            name,
+            cost,
+            paid,
+            assigned: byId.get(who) || "Unassigned",
+          })),
+          jobs: p.tasks.map(({ name, done, who }) => ({
+            name,
+            done,
+            assigned: byId.get(who) || "Unassigned",
+          })),
+        }
+      : null;
     return {
+      plan,
       name,
       date,
       time,
@@ -308,26 +270,82 @@ async function api(data, req, res) {
         .filter((x) => x.mine),
     };
   }
-  const sid = hash(cookies.kl_session || "");
-  const user = (
-    await q("SELECT owner FROM sessions WHERE token=? AND expires>?").get(
-      sid,
-      Date.now(),
-    )
-  )?.owner;
-  if (op === "logout") {
-    await q("DELETE FROM sessions WHERE token=?").run(sid);
-    cookie("kl_session", "", 0);
-    return {};
+  check(
+    [
+      "create",
+      "save",
+      "delete",
+      "list",
+      "rotate",
+      "claim",
+      "drinks",
+      "quote",
+      "dropQuote",
+      "rate",
+      "rekey",
+    ].includes(op),
+    "Unknown action.",
+  );
+  const existing = /^[a-f0-9]{48}$/.test(cookies.kl_host || "");
+  const device = existing ? cookies.kl_host : token();
+  if (!existing) cookie("kl_host", device, 31536000);
+  const user = "device:" + hash(device);
+  if (cookies.kl_session) {
+    const session = hash(cookies.kl_session);
+    await q(
+      "INSERT OR IGNORE INTO host_devices(party,device) SELECT id,? FROM parties WHERE owner IN (SELECT owner FROM sessions WHERE token=? AND expires>?)",
+    ).run(user, session, Date.now());
+    await q("DELETE FROM sessions WHERE token=?").run(session);
+    res.setHeader(
+      "Set-Cookie",
+      [
+        !existing
+          ? "kl_host=" +
+            device +
+            "; HttpOnly; SameSite=Lax; Path=/; Max-Age=31536000" +
+            (process.env.NODE_ENV === "production" ? "; Secure" : "")
+          : "",
+        "kl_session=; Max-Age=0; Path=/; HttpOnly; SameSite=Lax",
+      ].filter(Boolean),
+    );
   }
-  check(user, "Sign in to organise a party.", 401);
+  if (op === "claim") {
+    const id = str(data.id),
+      secret = str(data.secret);
+    const row = await q("SELECT body,rev FROM parties WHERE id=?").get(id);
+    const key = row && JSON.parse(row.body).management;
+    check(
+      key &&
+        /^[a-f0-9]{48}$/.test(secret) &&
+        timingSafeEqual(Buffer.from(secret), Buffer.from(key)),
+      "Invalid organiser link.",
+      404,
+    );
+    await q(
+      "INSERT OR IGNORE INTO host_devices(party,device) SELECT id,? FROM parties WHERE id=? AND rev=?",
+    ).run(user, id, row.rev);
+    check(
+      await q(
+        "SELECT 1 AS ok FROM host_devices WHERE party=? AND device=?",
+      ).get(id, user),
+      "Plan changed. Reopen your organiser link.",
+      409,
+    );
+    return { id };
+  }
   if (["drinks", "quote", "dropQuote", "rate"].includes(op))
     return drinks(user, data);
   if (op === "create") {
+    await protect("create:" + ip, 20);
+    if (Math.random() < 0.1)
+      await q("DELETE FROM limits WHERE until<?").run(Date.now());
+    const fresh = validate(data.party);
+    fresh.shared = true;
+    await q("INSERT OR IGNORE INTO users(login) VALUES(?)").run(user);
     let id = token();
     const inserted = await q(
       "INSERT INTO parties SELECT ?,?,?,1,? WHERE (SELECT count(*) FROM parties WHERE owner=?)<100",
-    ).run(id, user, token(), JSON.stringify(validate(data.party)), user);
+    ).run(id, user, token(), JSON.stringify(fresh), user);
     check(inserted.changes, "Maximum 100 saved parties.");
     try {
       await measure(data.channel, "party_created");
@@ -336,9 +354,10 @@ async function api(data, req, res) {
     }
     return { id };
   }
-  if (["save", "rotate", "delete"].includes(op)) {
-    const row = await q("SELECT * FROM parties WHERE id=? AND owner=?").get(
+  if (["save", "rotate", "delete", "rekey"].includes(op)) {
+    const row = await q("SELECT * FROM parties WHERE id=? AND " + access).get(
       str(data.id),
+      user,
       user,
     );
     check(row, "Party unavailable.", 404);
@@ -362,20 +381,28 @@ async function api(data, req, res) {
     else
       await update(
         row,
-        op === "rotate" ? old : validate(data.party, old),
+        op === "rotate"
+          ? { ...old, shared: true, management: old.management || token() }
+          : op === "rekey"
+            ? { ...old, management: token() }
+            : validate(data.party, old),
         op === "rotate",
       );
+    if (op === "delete")
+      await q("DELETE FROM host_devices WHERE party=?").run(row.id);
     return {};
   }
   check(op === "list", "Unknown action.");
   const stamp = hash(
     JSON.stringify(
-      await q("SELECT id,rev FROM parties WHERE owner=? ORDER BY id").all(user),
+      await q(
+        "SELECT id,rev FROM parties WHERE " + access + " ORDER BY id",
+      ).all(user, user),
     ),
   );
   return stamp === data.stamp
-    ? { same: true, user }
-    : { user, stamp, list: await listing(user) };
+    ? { same: true }
+    : { stamp, list: await listing(user) };
 }
 export default async function handler(req, res) {
   res.setHeader("Cache-Control", "private, no-store");

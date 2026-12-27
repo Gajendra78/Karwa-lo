@@ -8,7 +8,7 @@ import { configure, schema } from "./db.mjs";
 import { migrate } from "./migrate.mjs";
 import handler from "./api/karwa.js";
 import { promisify } from "node:util";
-import { scrypt } from "node:crypto";
+import { scrypt, createHash } from "node:crypto";
 const dir = mkdtempSync(join(tmpdir(), "klv5-"));
 const path = join(dir, "legacy.db");
 const old = createClient({ url: pathToFileURL(path).href });
@@ -20,7 +20,7 @@ async function call(body, cookie = "") {
   const res = {
     statusCode: 200,
     setHeader(k, v) {
-      if (k === "Set-Cookie") this.cookie = v.split(";")[0];
+      if (k === "Set-Cookie") this.cookie = [v].flat()[0].split(";")[0];
     },
     end(raw) {
       this.data = JSON.parse(raw);
@@ -64,16 +64,16 @@ try {
   await assert.rejects(migrate(path, target), /empty target/);
   assert.equal((await target.execute("SELECT * FROM sessions")).rows.length, 0);
   configure(target);
-  const auth = await call({
-    op: "login",
-    user: "host",
-    pass: "test-password-1",
+  await target.execute({
+    sql: "INSERT INTO sessions VALUES(?, 'host',5000000000000)",
+    args: [createHash("sha256").update("legacy").digest("hex")],
   });
-  assert.equal(auth.statusCode, 200);
-  assert.equal(
-    (await call({ op: "list" }, auth.cookie)).data.list[0].link,
-    "oldlink",
+  const legacy = await call(
+    { op: "list" },
+    "kl_session=legacy; kl_host=" + "f".repeat(48),
   );
+  assert.equal(legacy.data.list[0].link, "oldlink");
+  assert.equal((await call({ op: "view", link: "oldlink" })).data.plan, null);
   const reply = (name) =>
     call({
       op: "reply",
@@ -85,7 +85,7 @@ try {
   assert.deepEqual(writes.map((x) => x.statusCode).sort(), [200, 409]);
   assert.equal((await call({ op: "view", link: "oldlink" })).data.count, 1);
   console.log(
-    "Vercel handler, missing environment, V4 migration, old login, reused links and concurrent writers passed",
+    "Vercel handler, missing environment, V4 migration, active legacy cookie, reused links and concurrent writers passed",
   );
 } finally {
   target.close();

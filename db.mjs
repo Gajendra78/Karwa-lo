@@ -1,5 +1,6 @@
 import { createClient } from "@libsql/client/http";
 export const schema = `
+CREATE TABLE IF NOT EXISTS host_devices(party TEXT,device TEXT,PRIMARY KEY(party,device));CREATE INDEX IF NOT EXISTS host_by_device ON host_devices(device);
 CREATE TABLE IF NOT EXISTS users(login TEXT PRIMARY KEY,salt TEXT,pass BLOB);
 CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY,owner TEXT REFERENCES users(login),expires INTEGER);
 CREATE TABLE IF NOT EXISTS parties(id TEXT PRIMARY KEY,owner TEXT REFERENCES users(login),link TEXT UNIQUE,rev INTEGER,body TEXT);

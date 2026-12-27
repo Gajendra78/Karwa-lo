@@ -1,6 +1,6 @@
 {
   "name": "karwa-lo-live",
-  "version": "5.0.0",
+  "version": "6.0.0",
   "private": true,
   "engines": {
     "node": "24.x"
@@ -10,7 +10,8 @@
     "start": "node --env-file-if-exists=.env.local local.mjs",
     "test": "node test.mjs && node verify.mjs && node budget.cjs",
     "build": "node build.mjs",
-    "migrate": "node --env-file-if-exists=.env.local migrate.mjs"
+    "migrate": "node --env-file-if-exists=.env.local migrate.mjs",
+    "recover": "node --env-file-if-exists=.env.local recover.mjs"
   },
   "dependencies": {
     "@libsql/client": "0.18.0"

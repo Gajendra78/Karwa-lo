@@ -19,7 +19,7 @@ let friday = [
   String(now.getDate()).padStart(2, "0"),
 ].join("-");
 let db = { index: 0, list: [] },
-  user = "",
+  hostReady = false,
   stamp = "",
   viewer = null,
   busy = false,
@@ -106,7 +106,7 @@ function render() {
     `<div class="hero"><img src="cheers.svg" alt=""><span class="badge">${p.state}</span><h1 class="${p.name.length < 10 ? "short" : ""}">${esc(p.name)}</h1><div class="row meta"><span>${I("calendar-days")}${date()}</span><span>${I("clock")}${time()}</span><span>${I("map-pin")}${esc(p.place)}</span></div><div class="row actions">${btn("Share invite", "invite()", "primary", "share-2") + btn("Edit party", "party(false)", "outline", "pencil")}</div></div>
  ${p.note ? `<p class="note message">${esc(p.note)}</p>` : ""}<nav>${tabs.map((x, i) => btn(x, "switchTab(" + i + ")", tab === i ? "active" : "", keys[i])).join("")}</nav>
  ${tab ? [null, squad, expenses, tasks, settle][tab]() : `<div class="grid"><div>${budget()}<div id="extra">${tasks()}</div></div>${squad()}</div>`}
- <footer>Auto-refresh every 5 seconds · Signed in as ${esc(user)}</footer>`;
+ <div class="tools">${btn("Save private organiser link", "manageLink()", "outline")}</div><footer>Auto-refresh every 5 seconds · Manage from this browser · No login needed</footer>`;
 }
 function budget() {
   let max = Math.max(1, cap, total);
@@ -225,7 +225,6 @@ function parties() {
       )
       .join("") +
       btn("Import old party", "importOld()", "outline full") +
-      btn("Sign out", "logout()", "outline full") +
       btn("New party", "party(true)", "primary full", "plus"),
   );
 }
@@ -244,7 +243,8 @@ function party(fresh) {
       ]) +
       '<label>Message for guests (optional)<textarea name="note" maxlength="180" placeholder="Bring a board game, dinner at 9…">' +
       esc(x.note || "") +
-      "</textarea></label>",
+      "</textarea></label>" +
+      "<small>Anyone with your group link can see the venue, squad, tasks, shared budget and expenses. Keep private info out of these fields.</small>",
     (d) => {
       if (fresh) {
         creating = true;
@@ -378,8 +378,8 @@ function header(on) {
 function empty() {
   p = null;
   $("main").innerHTML =
-    `<div class="hero"><img src="cheers.svg" alt=""><span class="badge">Welcome, ${esc(user)}</span><h1>Party kab hai?</h1><div class="actions">${btn("Plan a party", "party(true)", "primary", "plus")}</div></div>
- <section><h2>Let’s make a plan</h2><p>Choose a time and venue, then share one link. Friends can RSVP with their own budget, even ₹0. You can add expenses and assign tasks once they reply.</p>${btn("Sign out", "logout()", "outline")}</section>`;
+    `<div class="hero"><img src="cheers.svg" alt=""><span class="badge">No login needed</span><h1>Party kab hai?</h1><div class="actions">${btn("Plan a party", "party(true)", "primary", "plus")}</div></div>
+ <section><h2>Let’s make a plan</h2><p>Choose a time and venue, then share one link. Friends can RSVP with their own budget, even ₹0. You can add expenses and assign tasks once they reply.</p><p class="note">Share the guest link on WhatsApp. Keep the private organiser link for editing on another device.</p></section>`;
 }
 function settle() {
   let net = balances.map((x) => ({ ...x }));
@@ -455,7 +455,7 @@ async function sync(force = false, id) {
       }
     } else if (!result.same) {
       const current = id || p?.id;
-      user = result.user;
+      hostReady = true;
       stamp = result.stamp;
       db.list = result.list;
       db.index = Math.max(
@@ -467,22 +467,14 @@ async function sync(force = false, id) {
     }
   } catch (e) {
     if (seq !== sequence) return;
-    if (e.status === 401) {
-      user = "";
-      db.list = [];
-      p = null;
-      stamp = "";
-      signin(false);
-      return;
-    }
     if (e.status === 404 && hash) {
       viewer = null;
       $("main").innerHTML =
-        '<section><h2>Invite unavailable</h2><p>Ask the host for the latest link.</p><a href="/">Organiser login</a></section>';
+        '<section><h2>Invite unavailable</h2><p>Ask the host for the latest link.</p><a href="/">Create your own party</a></section>';
       return;
     }
     $("#status").dataset.network = "1";
-    statusMsg(e.status===503?e.message:"Cannot refresh. Reconnecting…");
+    statusMsg(e.status === 503 ? e.message : "Cannot refresh. Reconnecting…");
   }
 }
 async function change(fn, id) {
@@ -491,9 +483,11 @@ async function change(fn, id) {
   ++sequence;
   statusMsg("");
   D.close();
-  let message = "";
+  let message = "",
+    created = false;
   try {
     const result = await fn();
+    created = !!result?.id;
     id = result?.id || id;
   } catch (e) {
     message = e.status
@@ -504,6 +498,11 @@ async function change(fn, id) {
     await sync(true, id);
     busy = false;
     if (message) statusMsg(message);
+    else if (created && id === p?.id) invite();
+    else if (created)
+      statusMsg(
+        "Could not reopen the saved party. Check browser cookies and refresh.",
+      );
   }
 }
 function save() {
@@ -513,38 +512,29 @@ function save() {
     payload = { id: party.id, rev: party.rev, party };
   return change(() => api(op, payload), party.id);
 }
-function signin(register) {
-  header(false);
-  $("main").innerHTML =
-    `<div class="hero"><img src="cheers.svg" alt=""><span class="badge">Weekend plans</span><h1>Ab to karwa lo!</h1><div class="meta">Plan a house party, collect WhatsApp RSVPs and split bills fairly. Even ₹0 is welcome.</div><div class="actions"><a class="primary" href="/party-budget-calculator">Try the free calculator</a></div></div>
- <section class="welcome"><h2>${register ? "Create organiser account" : "Organiser sign in"}</h2><form id="auth">
- <label>Username<input required name="user" autocomplete="username" minlength="3" maxlength="32"></label>
- <label>Password<input type="password" required minlength="10" maxlength="128" name="pass" autocomplete="${register ? "new-password" : "current-password"}"></label>
- ${register ? '<label>Registration code (if required)<input name="code" type="password"></label>' : ""}
- <button class="primary full">${register ? "Create account" : "Sign in"}</button>
- ${btn(register ? "Already registered? Sign in" : "Create organiser account", "signin(" + !register + ")", "link full")}
- <p class="muted">Invited by a friend? Open their personal party link. No account needed.</p></form></section>`;
-  $("#auth").onsubmit = async (e) => {
-    e.preventDefault();
-    if (busy) return;
-    busy = true;
-    sequence++;
-    statusMsg("");
-    try {
-      await api(
-        register ? "signup" : "login",
-        Object.fromEntries(new FormData(e.target)),
-      );
-      await sync(true);
-    } catch (e) {
-      statusMsg(e.message);
-    } finally {
-      busy = false;
-    }
-  };
+async function manageLink() {
+  if (!p.management) {
+    await change(() => api("rekey", { id: p.id, rev: p.rev }), p.id);
+    if (!p?.management) return;
+  }
+  modal(
+    "Private organiser link",
+    '<p class="note warn">Save this in a private place. Anyone opening it can edit or delete this party. Never post it in the group.</p><input readonly id="privateURL" aria-label="Private organiser link" value="' +
+      esc(location.origin + "/#manage=" + p.id + "." + p.management) +
+      '">' +
+      btn("Copy private link", "copyPrivate()", "primary full", "copy") +
+      btn("Back to guest invite", "invite()", "outline full"),
+  );
 }
-async function logout() {
-  await change(() => api("logout"));
+async function copyPrivate() {
+  const el = $("#privateURL");
+  try {
+    await navigator.clipboard.writeText(el.value);
+    $("#error").textContent = "Private link copied. Keep it safe.";
+  } catch {
+    el.select();
+    $("#error").textContent = "Copy this selected link.";
+  }
 }
 function personalInvite(i) {
   invite(p.people[i].personal);
@@ -556,15 +546,20 @@ function invite(personal) {
     personal ? "Private RSVP link" : "Invite your squad",
     (personal
       ? '<p class="note warn">Send only to this friend. Anyone with this personal link can view and edit their reply, spending limit and assigned tasks.</p>'
-      : "<p>This link stays the same when you edit the party. Anyone with it can see the venue and RSVP. Each friend should reply from their own browser. Already added someone? Open their entry in Squad for a private link.</p>") +
+      : p.shared
+        ? "<p>Share on WhatsApp. Everyone with this link can see the latest venue, squad, tasks, budget and expenses, and reply without signing in.</p>"
+        : '<p class="note warn">Legacy invite with limited details. Replace the link below to share the full plan.</p>') +
       '<label>Party link<input readonly id="shareURL" value="' +
       esc(url) +
       '"></label>' +
-      btn("Copy link", "copyLink()", "primary full", "copy") +
-      btn("Share on WhatsApp", "whatsapp()", "outline full") +
+      btn("Share on WhatsApp", "whatsapp()", "primary full", "share-2") +
+      btn("Copy guest link", "copyLink()", "outline full", "copy") +
       btn("Preview invitation", "preview()", "outline full") +
       btn("Replace link", "rotate()", "danger full") +
-      "<small>Replace disables the previous link for everyone. Existing RSVPs remain.</small>",
+      "<small>Replace disables old guest links. Existing RSVPs remain.</small>" +
+      (personal
+        ? ""
+        : btn("Save private organiser link", "manageLink()", "outline full")),
   );
 }
 function preview() {
@@ -593,6 +588,19 @@ function rotate() {
   if (confirm("Invalidate the current invite and generate a new one?"))
     change(() => api("rotate", { id: p.id, rev: p.rev }), p.id);
 }
+function publicPlan(plan) {
+  if (!plan) return "";
+  const paid = sum(plan.expenses, (x) => (x.paid ? x.cost : 0)),
+    total = sum(plan.expenses, (x) => x.cost),
+    left = plan.budget - total;
+  return `<div class="grid"><div>
+ <section>${head("Party budget", "wallet")}
+ <div class="stats"><div><small>Total budget</small><strong>${money(plan.budget)}</strong></div><div><small>${left < 0 ? "Shortfall" : "Left to plan"}</small><strong>${money(Math.abs(left))}</strong></div></div>
+ <p class="note ${left < 0 ? "warn" : ""}">Paid ${money(paid)} · Planned ${money(total - paid)}</p>
+ ${plan.expenses.map((x) => '<div class="item row"><div>' + esc(x.name) + "<small>" + (x.paid ? "Paid by " : "Planned · ") + esc(x.assigned) + '</small></div><b class="push">' + money(x.cost) + "</b></div>").join("") || "<p>No expenses yet.</p>"}</section>
+ <section>${head("Party checklist", "list-checks", "green")}${plan.jobs.map((t) => '<div class="item row"><div>' + esc(t.name) + "<small>" + esc(t.assigned) + '</small></div><b class="push">' + (t.done ? "Done" : "To do") + "</b></div>").join("") || "<p>No tasks yet.</p>"}</section></div>
+ <section>${head("The squad", "users", "pink")}${plan.attendees.map((x, i) => '<div class="item row"><span class="avatar">' + esc(x.name[0]) + "</span><b>" + esc(x.name) + '</b><span class="push">' + esc(x.status) + "</span></div>").join("") || "<p>Be the first to RSVP.</p>"}</section></div>`;
+}
 function guestPage() {
   header(false);
   let x = viewer,
@@ -605,7 +613,7 @@ function guestPage() {
  <section><h2>${x.count} going</h2><p class="message">${esc(x.note || "Bas tum aa jao! 🎉")}</p>${me ? '<p class="note">' + esc(me.name) + " · " + me.status + " · Your limit " + money(me.cap) + "</p>" : "<p>₹0 is welcome. Your limit is hidden from other guests. Keep personal links private.</p>"}
  <small>Time at the venue · Keep this link and use the same browser to edit your reply.</small></section>
  ${x.tasks.length ? "<section><h2>Your tasks</h2>" + x.tasks.map((t) => '<label class="row item"><input type="checkbox" data-guest="' + t.index + '" ' + (t.done ? "checked " : "") + (open && me?.status === "Going" ? "" : "disabled") + ">" + esc(t.name) + "</label>").join("") + "</section>" : ""}
- <footer>Updates every 5 seconds · <a href="/">Organise your own party</a></footer>`;
+ ${publicPlan(x.plan)}<footer>Updates every 5 seconds · <a href="/">Organise your own party</a></footer>`;
 }
 function reply() {
   const x = viewer.me || {};
@@ -619,7 +627,7 @@ function reply() {
         ["Going", "Maybe", "Cancelled"].map((s) => [s, s]),
       ) +
       field("Maximum contribution (₹)", "cap", x.cap || 0, "number") +
-      '<small>₹0 is fine. No online payment.</small><label>Food preferences, ride or other notes<textarea name="note" maxlength="240">' +
+      '<small>Your name and RSVP are visible to the group. Your limit and notes are shared with the organiser.</small><label>Food preferences, ride or other notes<textarea name="note" maxlength="240">' +
       esc(x.comment || "") +
       "</textarea></label>",
     (d) => {
@@ -640,8 +648,8 @@ const calls = {
   importOld,
   importOne,
   personalInvite,
-  signin,
-  logout,
+  manageLink,
+  copyPrivate,
   party,
   parties,
   invite,
@@ -684,17 +692,38 @@ document.addEventListener("change", (e) => {
       }),
     );
 });
-function route() {
+async function route() {
   D.close();
   header(false);
   viewer = null;
+  hostReady = false;
   statusMsg("");
   $("main").innerHTML = "<p>Opening Karwa Lo…</p>";
+  if (location.hash.startsWith("#manage=")) {
+    const [id, secret] = location.hash.slice(8).split(".");
+    history.replaceState(null, "", location.pathname);
+    const seq = ++sequence;
+    busy = true;
+    try {
+      await api("claim", { id, secret });
+      if (seq === sequence) await sync(true, id);
+    } catch (e) {
+      if (seq === sequence)
+        $("main").innerHTML =
+          "<section><h2>Cannot open organiser link</h2><p>" +
+          esc(e.message) +
+          '</p><a href="/">Back to Karwa Lo</a></section>';
+    } finally {
+      busy = false;
+    }
+    return;
+  }
   sync(true);
 }
 window.addEventListener("hashchange", route);
 setInterval(() => {
-  if (link() || user || $("#status").dataset.network) sync();
+  if (link() || (hostReady && db.list.length) || $("#status").dataset.network)
+    sync();
 }, 5000);
 route();
 
@@ -793,7 +822,7 @@ function finder() {
         (r.url
           ? '<a target="_blank" rel="noopener" href="' +
             esc(r.url) +
-            '">Price source</a> · Partial list. Ratings are from Karwa Lo accounts.'
+            '">Price source</a> · Partial list. Ratings are from participating browsers.'
           : "Private quotes only. No verified feed here.");
       if (op === "quote") {
         $("#brand").value = "";

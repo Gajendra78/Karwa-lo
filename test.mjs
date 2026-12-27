@@ -18,7 +18,6 @@ async function start() {
       TURSO_DATABASE_URL: "",
       TURSO_AUTH_TOKEN: "",
       VERCEL: "",
-      SIGNUP_CODE: "",
       NODE_ENV: "test",
     },
     stdio: ["ignore", "pipe", "inherit"],
@@ -58,12 +57,11 @@ try {
     b = client(),
     g = client(),
     h = client();
-  const credentials = { user: "host", pass: "test-password-1" };
-  await a("signup", credentials);
-  await b("signup", { ...credentials, user: "host2" });
-  await g("list", {}, 401);
+  await a("login", {}, 400);
+  await a("signup", {}, 400);
+  assert.deepEqual((await g("list")).list, []);
   const select = { adult: true, state: "Odisha", type: "Whisky" };
-  await g("drinks", select, 401);
+
   await a("drinks", { ...select, adult: false }, 403);
   const items = (await a("drinks", select)).items;
   assert(
@@ -142,7 +140,23 @@ try {
   };
   const { id } = await a("create", { party });
   const get = async () => (await a("list")).list[0];
-  const { link } = await get();
+  const { link, management } = await get();
+  assert.match(link, /^[0-9a-f]{48}$/);
+  assert.notEqual(link, management);
+  const other = client();
+  const privateId = (await other("create", { party })).id;
+  assert.notEqual((await other("list")).list[0].link, link);
+  await b("claim", { id, secret: link }, 404);
+  await b("save", { id, rev: 1, party }, 404);
+  const tablet = client();
+  await tablet("claim", { id, secret: management });
+  assert.deepEqual(
+    (await tablet("list")).list.map((x) => x.id),
+    [id],
+  );
+  await tablet("delete", { id: privateId, rev: 1 }, 404);
+  await g("view", { link: "missing" }, 404);
+
   assert.equal((await b("list")).list.length, 0);
   await b("delete", { id, rev: 1 }, 404);
   let guest = { name: "G", status: "Going", cap: 0, comment: "veg" };
@@ -167,6 +181,15 @@ try {
   assert.equal(view.place, "New venue");
   assert.equal(view.me.comment, "veg");
   assert(!view.people && !view.expenses && !view.records);
+  const publicView = await client()("view", { link });
+  assert.equal(publicView.plan.jobs[0].assigned, "G");
+  assert.equal(publicView.plan.budget, 500);
+  assert.equal(publicView.plan.expenses[0].cost, 200);
+  assert.equal(publicView.plan.attendees.length, 2);
+  assert(!publicView.plan.attendees.some((x) => x.cap !== undefined));
+  for (const hidden of ["veg", management, x.people[0].personal, id])
+    assert(!JSON.stringify(publicView).includes(hidden));
+
   assert.equal((await h("view", { link })).tasks.length, 0);
   await h("task", { link, index: 0, done: true, rev: view.rev }, 403);
   await g("task", { link, index: 0, done: true, rev: view.rev });
@@ -187,9 +210,7 @@ try {
   await client()("view", { link: priv }, 404);
   let y = await get();
   assert.notEqual(y.link, link);
-  await a("logout");
-  await a("list", {}, 401);
-  await a("login", credentials);
+  assert.equal((await tablet("list")).list[0].rev, y.rev);
   await a("delete", { id, rev: y.rev });
   assert.equal((await a("list")).list.length, 0);
   console.log(

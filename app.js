@@ -142,6 +142,8 @@ const head = (title, key, color = "", action = "") =>
   "</div>";
 function render() {
   calc();
+  if (location.hash) return guestView();
+  document.title = "Karwa Lo — ab to karwa lo.....";
   $("main").innerHTML =
     `<div class="hero"><img src="cheers.svg" alt=""><span class="badge">${new Date(p.date + "T" + p.time) < new Date() ? "Party started" : "Planning"}</span><h1 class="${p.name.length < 10 ? "short" : ""}">${esc(p.name)}</h1><div class="row meta"><span>${I("calendar-days")}${date()}</span><span>${I("clock")}${time()}</span><span>${I("map-pin")}${esc(p.place)}</span></div><div class="row actions">${btn("Share invite", "invite()", "primary", "share-2") + btn("Edit party", "party(false)", "outline", "pencil")}</div></div>
  <nav>${tabs.map((x, i) => btn(x, "tab=" + i + ";render()", tab === i ? "active" : "", keys[i])).join("")}</nav>
@@ -222,7 +224,7 @@ function modal(title, body, submit, label = "Save changes", remove) {
     if (!submit) return;
     let data = Object.fromEntries(new FormData(F));
     for (let k in data)
-      if (!(data[k] = data[k].trim()))
+      if (!(data[k] = data[k].trim()) && k !== "note")
         return ($("#error").textContent = "Please fill in all fields.");
     let msg = submit(data);
     if (msg) $("#error").textContent = msg;
@@ -265,11 +267,13 @@ function parties() {
           esc(x.name) +
             (x.sample ? " (sample)" : "") +
             (i === db.index ? " ✓" : ""),
-          "db.index=" + i + ";tab=0;save()",
+          "openParty(" + i + ")",
           "item",
         ),
       )
-      .join("") + btn("New party", "party(true)", "primary full", "plus"),
+      .join("") +
+      savedInvites() +
+      btn("New party", "party(true)", "primary full", "plus"),
   );
 }
 function party(fresh) {
@@ -279,9 +283,13 @@ function party(fresh) {
     field("Party name", "name", x.name) +
       field("Date", "date", x.date, "date") +
       field("Time", "time", x.time, "time") +
-      field("Location", "place", x.place),
+      field("Location", "place", x.place) +
+      '<label>Message for guests (optional)<textarea name="note" maxlength="180" placeholder="Bring a board game, dinner at 9…">' +
+      esc(x.note || "") +
+      "</textarea></label>",
     (d) => {
       if (fresh) {
+        clearInvite();
         db.index =
           db.list.push({ ...d, people: [], tasks: [], expenses: [] }) - 1;
         tab = 0;
@@ -374,39 +382,268 @@ function entry(i, cost) {
       : null,
   );
 }
+// Versioned, public data only. Never serialize the organiser's full party.
+const storageKey = "karwalo.invites.v1";
+function encodeInvite(x) {
+  const raw = JSON.stringify([
+    x.inviteId,
+    x.name,
+    x.date,
+    x.time,
+    x.place,
+    x.note || "",
+  ]);
+  return (
+    "#party=v1." +
+    btoa(String.fromCharCode(...new TextEncoder().encode(raw)))
+      .replaceAll("+", "-")
+      .replaceAll("/", "_")
+      .replace(/=+$/, "")
+  );
+}
+function decodeInvite(hash) {
+  if (!/^#party=v1\.[A-Za-z0-9_-]{1,2400}$/.test(hash))
+    throw Error("Invalid invite");
+  const raw = atob(hash.slice(10).replaceAll("-", "+").replaceAll("_", "/"));
+  const values = JSON.parse(
+    new TextDecoder("utf-8", { fatal: true }).decode(
+      Uint8Array.from(raw, (c) => c.charCodeAt(0)),
+    ),
+  );
+  if (
+    !Array.isArray(values) ||
+    values.length !== 6 ||
+    !values.every((v) => typeof v === "string")
+  )
+    throw Error("Invalid data");
+  const [inviteId, name, date, time, place, note] = values;
+  if (
+    !/^[a-f0-9]{32}$/.test(inviteId) ||
+    !name.trim() ||
+    name.length > 55 ||
+    !place.trim() ||
+    place.length > 55 ||
+    note.length > 180 ||
+    !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
+    new Date(date + "T00:00:00Z").toISOString().slice(0, 10) !== date ||
+    !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)
+  )
+    throw Error("Invalid fields");
+  return { inviteId, name, date, time, place, note };
+}
+function baseURL() {
+  return location.origin + location.pathname;
+}
+function clearInvite() {
+  if (location.hash)
+    history.replaceState(null, "", location.pathname + location.search);
+}
+function openParty(i) {
+  clearInvite();
+  db.index = i;
+  tab = 0;
+  save();
+}
 function invite() {
-  let msg = [
+  if (!/^https?:$/.test(location.protocol)) {
+    modal(
+      "Publish first",
+      "<p>Open the planner on your GitHub Pages website to create a link that works on other phones.</p>",
+    );
+    return;
+  }
+  if (!p.inviteId) {
+    p.inviteId = Array.from(crypto.getRandomValues(new Uint8Array(16)), (v) =>
+      v.toString(16).padStart(2, "0"),
+    ).join("");
+    save();
+  }
+  const hash = encodeInvite(p);
+  try {
+    decodeInvite(hash);
+  } catch {
+    modal(
+      "Check party details",
+      "<p>Enter a valid date, time, party name and location before sharing.</p>",
+    );
+    return;
+  }
+  const link = baseURL() + hash;
+  const msg = [
     "🎉 " + p.name,
     date() + " · " + time(),
     p.place,
     "",
-    "Paise ki tension mat lo, ₹0 bhi chalega! Reply with your RSVP, food preferences and ride needs. Send your budget privately.",
+    "Party ka plan yahan dekho 👇",
+    link,
     "",
     "Karwa Lo — ab to karwa lo.....",
   ].join("\n");
   modal(
     "Share invite",
-    '<p>Personal spending limits stay private.</p><textarea id="msg">' +
+    '<p>Anyone with this link can see the name, date, time, venue and guest message. Budgets, guest list, tasks and bills stay private.</p><label>Party link<input readonly id="partyLink" onclick="this.select()" value="' +
+      esc(link) +
+      '"></label>' +
+      btn("Copy party link", "copyText('partyLink')", "primary full", "copy") +
+      btn("Preview as guest", "previewGuest()", "outline full") +
+      '<details style="margin-top:14px"><summary>WhatsApp message</summary><textarea id="msg" readonly>' +
       esc(msg) +
-      "</textarea>" +
-      btn("Copy invite", "copyInvite()", "primary full", "copy") +
-      btn("Open WhatsApp", "whatsapp()", "outline full"),
+      "</textarea></details>" +
+      btn("Share on WhatsApp", "whatsapp()", "primary full", "share-2") +
+      '<p class="note">Changed the plan? Send a new link. Earlier links keep the earlier details.</p>',
   );
 }
-async function copyInvite() {
+function previewGuest() {
+  D.close();
+  location.hash = new URL($("#partyLink").value).hash;
+}
+async function copyText(id) {
+  const el = $("#" + id);
   try {
-    await navigator.clipboard.writeText($("#msg").value);
+    await navigator.clipboard.writeText(el.value);
     $("#error").textContent = "Copied!";
   } catch {
-    $("#msg").select();
-    $("#error").textContent = "Copy the selected text.";
+    el.focus();
+    el.select();
+    $("#error").textContent = "Copy the selected link.";
   }
 }
 function whatsapp() {
+  sendWhatsApp($("#msg").value);
+}
+function sendWhatsApp(msg) {
   window.open(
-    "https://wa.me/?text=" + encodeURIComponent($("#msg").value),
+    "https://wa.me/?text=" + encodeURIComponent(msg),
     "_blank",
     "noopener",
   );
 }
+function listInvites() {
+  try {
+    const data = JSON.parse(localStorage.getItem(storageKey) || "[]");
+    return Array.isArray(data)
+      ? data.filter((h) => {
+          try {
+            decodeInvite(h);
+            return true;
+          } catch {
+            return false;
+          }
+        })
+      : [];
+  } catch {
+    return [];
+  }
+}
+function savedInvites() {
+  const items = listInvites();
+  return items.length
+    ? "<h3>Saved invites</h3>" +
+        items
+          .map((h, i) => {
+            const x = decodeInvite(h);
+            return (
+              '<div class="row">' +
+              btn(
+                esc(x.name) + " · " + x.date,
+                "showSaved(" + i + ")",
+                "item",
+              ) +
+              btn("Remove", "removeSaved(" + i + ")", "danger") +
+              "</div>"
+            );
+          })
+          .join("")
+    : "";
+}
+function showSaved(i) {
+  const h = listInvites()[i];
+  if (h) {
+    D.close();
+    location.hash = h;
+  }
+}
+function removeSaved(i) {
+  try {
+    const a = listInvites();
+    a.splice(i, 1);
+    localStorage.setItem(storageKey, JSON.stringify(a));
+    render();
+    parties();
+  } catch {
+    $("#error").textContent = "Unable to update saved invites.";
+  }
+}
+function remember() {
+  const hash = location.hash,
+    x = decodeInvite(hash),
+    items = listInvites();
+  const others = items.filter((h) => decodeInvite(h).inviteId !== x.inviteId);
+  if (
+    others.length !== items.length &&
+    !confirm("Replace the saved invitation with this version?")
+  )
+    return;
+  try {
+    localStorage.setItem(storageKey, JSON.stringify([hash, ...others]));
+    render();
+  } catch {
+    $("#guestStatus").textContent =
+      "Browser storage unavailable. Bookmark this page to keep the invite.";
+  }
+}
+function reply() {
+  const x = decodeInvite(location.hash);
+  modal(
+    "Reply on WhatsApp",
+    "<p>Select the organiser in WhatsApp to send your reply.</p>" +
+      ["I’m coming! 🎉", "Maybe, I’ll confirm soon.", "I can’t make it."]
+        .map((v, i) => btn(v, "rsvp(" + i + ")", "outline full"))
+        .join(""),
+  );
+}
+function rsvp(i) {
+  const x = decodeInvite(location.hash);
+  sendWhatsApp(
+    "Re: " +
+      x.name +
+      " (" +
+      x.date +
+      ") — " +
+      ["I’m coming! 🎉", "Maybe, I’ll confirm soon.", "I can’t make it."][i],
+  );
+}
+function guestView() {
+  let x;
+  try {
+    x = decodeInvite(location.hash);
+  } catch {
+    $("main").innerHTML =
+      '<section style="margin-top:24px"><h2>Incomplete or invalid invitation</h2><p>Ask the organiser for the full party link, including everything after #.</p>' +
+      btn("My parties", "parties()", "outline") +
+      "</section>";
+    return;
+  }
+  const saved = listInvites().includes(location.hash);
+  const day = new Date(x.date + "T12:00").toLocaleDateString("en-IN", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+  const hour = new Date(x.date + "T" + x.time).toLocaleTimeString("en-IN", {
+    hour: "numeric",
+    minute: "2-digit",
+  });
+  document.title = x.name + " | Karwa Lo";
+  $("main").innerHTML =
+    `<div class="hero"><img src="cheers.svg" alt=""><span class="badge">You’re invited!</span><h1>${esc(x.name)}</h1><div class="row meta"><span>${I("calendar-days")}${day}</span><span>${I("clock")}${hour}</span><span>${I("map-pin")}${esc(x.place)}</span></div><div class="row actions">${btn("Reply on WhatsApp", "reply()", "primary", "share-2")}</div></div>
+ <section style="margin-top:20px"><h2>Party ka plan</h2><p style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(x.note || "Bas tum aa jao! ✨")}</p>
+ <div id="guestStatus" role="status">${saved ? "Saved in My parties → Saved invites on this browser." : btn("Save invite", "remember()", "outline", "plus")}</div>
+ <p class="muted">This invitation shows the details when shared. Check with the organiser for changes. Your reply goes through WhatsApp.</p></section>`;
+}
+window.addEventListener("hashchange", () => {
+  D.close();
+  render();
+});
 render();
